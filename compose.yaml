@@ -17,6 +17,8 @@ services:
     environment:
       REHOMING_DIR: /rehoming
       STATE_DIR: /state
+      # Set only when PICTURES_HOST_DIR is: without it, the bot posts the picture saved in each pet's file.
+      PICTURES_DIR: ${PICTURES_HOST_DIR:+/pictures}
     volumes:
       # The game server's rehoming folder on this host, read only: the bot never writes to it.
       - type: bind
@@ -29,6 +31,14 @@ services:
       - type: volume
         source: state
         target: /state
+      # The pictures the renderer draws of each waiting pet, read only. Without PICTURES_HOST_DIR, /dev/null stands in
+      # and the bot does not look at it.
+      - type: bind
+        source: ${PICTURES_HOST_DIR:-/dev/null}
+        target: /pictures
+        read_only: true
+        bind:
+          create_host_path: false
     logging:
       driver: json-file
       options:

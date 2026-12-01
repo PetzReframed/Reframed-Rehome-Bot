@@ -8,7 +8,8 @@ opening handshake over TLS, masked frames from the client, text messages (also i
 Messages are JSON text without compression. Then the gateway's own rules: HELLO gives the heartbeat interval; a
 heartbeat goes out at that interval, the first after a random part of it, and each must be acknowledged before the
 next is due, or the connection is taken as dead. IDENTIFY starts a session, RESUME continues it on a new connection
-at the address READY gave. RECONNECT and INVALID_SESSION end the connection; a close code saying that the token, the
+at the address READY gave (a new session is started when that address cannot be reached). RECONNECT and
+INVALID_SESSION end the connection; a close code saying that the token, the
 version or the intents are wrong ends all attempts. Every other end leads to a new connection, after a wait that
 doubles from 1 second to 5 minutes while connections keep failing quickly. A new session is started only while
 Discord allows more than KEEP_STARTS of them: it allows about 1000 a day and resets the token of a bot that goes

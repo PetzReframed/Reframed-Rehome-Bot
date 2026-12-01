@@ -16,6 +16,9 @@ class Config:
     attach_picture: bool
     max_pet_bytes: int
     max_pets: int
+    pictures_dir: Path | None = None  # None: no drawn pictures, and the bot works as it did without them.
+    picture_wait: int = 60
+    picture_buttons: bool = True
 
 
 def load_config(environ=None) -> Config:
@@ -52,4 +55,7 @@ def load_config(environ=None) -> Config:
         # The defaults are the largest values the game server accepts for its own two limits
         # (PETZ_REHOMING_MAX_PET_BYTES, PETZ_REHOMING_MAX_PETS), so they fit every server.
         integer('MAX_PET_BYTES', 1048576, 65536, 1048576),
-        integer('MAX_PETS', 10000, 1, 10000))
+        integer('MAX_PETS', 10000, 1, 10000),
+        Path(text('PICTURES_DIR')) if text('PICTURES_DIR') else None,
+        integer('PICTURE_WAIT_SECONDS', 60, 0, 600),
+        boolean('PICTURE_BUTTONS', 'true'))
