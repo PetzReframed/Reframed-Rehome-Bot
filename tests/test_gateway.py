@@ -290,7 +290,7 @@ class GatewayTests(unittest.TestCase):
     def test_a_refused_token_ends_the_attempts(self):
         self.connection((T0, hello()), (T0, frame(8, struct.pack('>H', 4004))))
         with self.assertLogs('rehome-bot', 'ERROR') as logs:
-            self.gateway().run()
+            self.gateway(stop_after=1).run()  # Returns, and never waits for another attempt.
         self.assertEqual(self.slept, [])
         self.assertIn('4004', logs.output[-1])
 

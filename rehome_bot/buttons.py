@@ -29,7 +29,7 @@ LOG = logging.getLogger('rehome-bot')
 CUSTOM_ID = re.compile(r'rehome:(?:prev|next):([0-9a-f]{24}):([0-9])')
 SNOWFLAKE = re.compile(r'[0-9]{1,25}')
 TOKEN = re.compile(r'[A-Za-z0-9._=-]{1,1000}')  # It becomes part of a URL path.
-PREVIOUS, NEXT = '⬅️', '➡️'  # The left and the right arrow emoji.
+PREVIOUS, NEXT = chr(0x2b05) + chr(0xfe0f), chr(0x27a1) + chr(0xfe0f)  # The left and the right arrow emoji.
 DEFER = {'type': 6}  # Discord's DEFERRED_UPDATE_MESSAGE
 GONE = 'This pet is no longer waiting at the Adoption Center.'
 UNAVAILABLE = 'This picture can\'t be shown right now. Please try again in a moment.'
@@ -84,8 +84,9 @@ def parse(interaction, channel_id: str) -> Press | None:
     custom_id, token = data.get('custom_id'), interaction.get('token')
     match = CUSTOM_ID.fullmatch(custom_id) if isinstance(custom_id, str) else None
     ids = interaction.get('id'), interaction.get('application_id'), message.get('id')
-    if (match is None or interaction.get('channel_id') != channel_id or not isinstance(token, str)
-            or not TOKEN.fullmatch(token) or not all(isinstance(i, str) and SNOWFLAKE.fullmatch(i) for i in ids)):
+    channel = interaction.get('channel_id', message.get('channel_id'))
+    if (match is None or channel != channel_id or not isinstance(token, str) or not TOKEN.fullmatch(token)
+            or not all(isinstance(i, str) and SNOWFLAKE.fullmatch(i) for i in ids)):
         return None
     return Press(ids[0], ids[1], token, ids[2], match[1], int(match[2]))
 

@@ -5,11 +5,13 @@ Announces in a Discord channel the pets that wait for a new home on a
 
 With rehoming turned on, a player who returns a pet at the Adoption Center may let another player adopt it. The game
 server keeps each such pet as a file in a folder of its own. This bot reads that folder: for every pet that newly
-waits there it posts one message, with the pet's profile, saved picture and the time it was offered. When the
+waits there it posts one message, with the pet's profile, its picture and the time it was offered. When the
 pet has left, the bot edits that same message; it never posts a second one about the same offer.
 
-It has no commands and listens to nothing: it only sends and edits its own messages. It needs no change to the game
-server and opens no port. What happened while the bot was stopped is caught up when it starts again.
+It has no commands, needs no change to the game server and opens no port. On its own it listens to nothing: it only
+sends and edits its own messages. With [drawn pictures](#drawn-pictures-and-buttons) and their buttons turned on, it
+also keeps one connection to Discord open, made from its side, to hear presses of those buttons. What happened while
+the bot was stopped is caught up when it starts again.
 
 ## What a message looks like
 
@@ -25,6 +27,14 @@ While the pet waits:
 > 📎 pet.png
 
 For a home-born pet the date is labeled **Born**. When the pet leaves, the bot keeps the profile and edits the heading and departure time. A confirmed adoption adds **Rehomed**. A departure with an unknown outcome adds **Left**.
+
+With drawn pictures, the picture is a larger drawing of the pet. When the pet has animations too, a row of buttons
+sits under it:
+
+> \[ ⬅️ \] \[ 1 / 4 \] \[ ➡️ \]
+
+The arrows show the previous and the next picture: the still drawing first, then each animation, and round again.
+The middle button only says which picture is shown and cannot be pressed.
 
 Times are shown by Discord in each reader's own time zone. When the bot was not watching at the time (it was stopped,
 or could not read the folder), the last part reads "adopted some time before …" or "left some time before …", with
@@ -71,13 +81,75 @@ Two limits to know about:
   of exact navy (RGB 0, 0, 128) becomes transparent, including isolated patches. Similar colours stay opaque.
   Neither the server nor the bot looks at what it shows. Set `ATTACH_PICTURE=false` to post text alone.
 
+## Drawn pictures and buttons
+
+This part is optional. A separate renderer, built in the Reframed repository, can draw each waiting pet as the game
+shows it: a still picture and up to nine short animations. When `PICTURES_HOST_DIR` names the folder it writes to, the
+bot posts those drawings instead of the small saved picture. Without it, nothing here applies and the bot works as
+described above.
+
+**How the buttons work.** A message shows one picture at a time. When the pet has animations, the arrow buttons
+under the picture step through them, and anyone who can see the channel may press them. A press changes the picture
+in the message itself, so everybody reading the channel sees the new one. Each button carries the pet's ID and the
+number of the picture it shows, so the bot keeps no extra record of them and the buttons go on working after a
+restart. A press on a pet that has just left gets a short note that only the presser sees. Set
+`PICTURE_BUTTONS=false` to show the drawn still picture alone, without buttons.
+
+**What the bot then does that it did not do before.** It keeps one connection to Discord's gateway open, so that it
+hears the presses, and it shows as online. The connection is made from the bot's side, like its other calls to
+Discord. The bot still opens no port, has no commands and asks Discord for no events (no privileged intents). It
+answers every press within Discord's limit of three seconds with an answer that carries no file, then uploads the
+picture into the message. Several presses on one message before its picture is uploaded are served by one upload,
+for the newest press. These calls go to the endpoints of the press itself, which have rate limits of their own and
+do not count against the bot's global one, so a burst of presses does not hold up the posting of new pets.
+
+**Which picture a message gets**, in this order:
+
+1. The drawn set with its buttons, when the renderer has finished the pet's folder.
+2. The drawn still alone, when the set has no animations (or with `PICTURE_BUTTONS=false`).
+3. The picture saved in the pet's file, as without drawn pictures, when there is no set in time. A newly offered pet
+   waits for its set at most `PICTURE_WAIT_SECONDS` after it was offered, and only while the renderer is running: it
+   is not waited for when the renderer's heartbeat is missing or more than two minutes old, or when the renderer
+   marked the pet as failed. Pets offered after a waiting pet wait behind it, so the order of posts stays the order
+   of offers. When the set appears later, the bot edits the message to show it, one message every look, after the
+   new posts. Messages posted before drawn pictures were set up get their set the same way.
+4. Text alone, with `ATTACH_PICTURE=false`.
+
+When the pet leaves, its buttons are removed and the drawn still is shown again, if the renderer still has it.
+Otherwise the picture shown last stays.
+
+**The renderer's folder.** The bot only reads it, as UID 10001 like the rehoming folder, so the renderer's files must
+be readable by that user. The bot expects:
+
+- `<id>/set.json`, written last and moved into place in one step, so that its presence means the folder is
+  complete. `<id>` is the pet's ID as its rehoming file is named. It lists the still and at most nine animations:
+  `{"version": 1, "still": {"file": "still.png", "width": W, "height": H, "bytes": N}, "animations":
+  [{"file": "anim-01.gif", "clip": 91, "frames": 44, "durationMs": 2200, "width": W, "height": H, "bytes": N}]}`.
+- The files it names: `still.png`, a PNG, and `anim-01.gif` to `anim-09.gif`, GIFs, already enlarged for a chat,
+  each at most 4 MiB and 1024 pixels a side.
+- `<id>.failed` when the renderer gave up on that pet, and `.heartbeat`, touched on every pass of the renderer.
+
+Every file is checked before it is uploaded: only regular files that are not links are read, and their size,
+signature and dimensions must match `set.json`. A set that fails a check is not used, and the log says why, once.
+The whole contract is in [rehome_bot/drawn.py](rehome_bot/drawn.py).
+
+Limits to know about:
+
+- While the bot is stopped, a press fails with Discord's own message ("This interaction failed").
+- A press that had to wait more than two and a half seconds behind others is not answered, because Discord would no
+  longer take the answer. Pressing again works.
+- Turning drawn pictures or their buttons off later leaves the buttons on messages already posted. They no longer
+  answer, and they are removed when the pet leaves.
+
 ## Set-up
 
 1. **Create the bot.** In the [Discord Developer Portal](https://discord.com/developers/applications) create an
-   application, open **Bot** and copy the token. No privileged intents are needed.
+   application, open **Bot** and copy the token. No privileged intents are needed. For the picture buttons, leave
+   **Interactions Endpoint URL** (under **General Information**) empty: when it is set, Discord sends the presses
+   there and not to the bot.
 2. **Invite it** to your server with the permissions **View Channel**, **Send Messages** and **Attach Files** for the
-   channel the pets go to (OAuth2 > URL Generator > scope `bot`). Editing its own messages needs no further
-   permission.
+   channel the pets go to (OAuth2 > URL Generator > scope `bot`). Editing its own messages and answering presses of
+   its buttons need no further permission.
 3. **Copy the channel's ID**: turn on Developer Mode in Discord (Settings > Advanced), right-click the channel and
    choose Copy Channel ID.
 4. **Configure and start**, on the machine that runs the game server:
@@ -99,6 +171,9 @@ The game server's container keeps these folders private to its own user (UID/GID
 same user. The folder is mounted read only and the bot never writes to it; the server stops rehoming when it finds a
 file there that it does not know. The bot keeps its own record in the `state` volume.
 
+For drawn pictures, also set `PICTURES_HOST_DIR` to the folder the renderer writes to. Compose mounts it read only at
+`/pictures`. Without it, an empty stand-in is mounted there and the bot does not look at it.
+
 ## Settings
 
 All settings are in `.env`; [.env.example](.env.example) describes each.
@@ -113,6 +188,9 @@ All settings are in `.env`; [.env.example](.env.example) describes each.
 | `ATTACH_PICTURE` | `true` | Upload the pet's saved picture with its message. |
 | `MAX_PET_BYTES` | `1048576` | The largest pet file read; a larger one is not posted. |
 | `MAX_PETS` | `10000` | The most entries expected in each of the two folders; a fuller folder is not read at all. |
+| `PICTURES_HOST_DIR` | empty | The renderer's folder of drawn pictures on the host (used by `compose.yaml`). Empty: no drawn pictures. Without Docker, set `PICTURES_DIR` to the folder instead. |
+| `PICTURE_WAIT_SECONDS` | `60` | How long after its offer a new pet may wait for its drawn pictures while the renderer runs (0 to 600). |
+| `PICTURE_BUTTONS` | `true` | Arrow buttons under the drawn pictures. `false` shows the drawn still alone. |
 
 ## Behaviour
 
@@ -137,10 +215,21 @@ All settings are in `.env`; [.env.example](.env.example) describes each.
 - A `pets.json` that is damaged stops the start with a message instead of being replaced: starting from nothing
   could post waiting pets a second time.
 - The token is never logged, and neither are pet names: the log names a pet by the server's ID.
+- With picture buttons, a press is acted on only when it comes from the bot's channel, from a pet that still waits,
+  from that pet's own message, and asks for a picture its current set has. Nothing else a press carries is used, and
+  nothing a person typed is ever shown. A rate limit met while answering presses is waited out by the part of the
+  bot that answers them, and posting and editing pets go on meanwhile.
+- The connection to Discord's gateway is made again whenever it ends, sooner after one that lasted and later after
+  each one that failed quickly, up to five minutes. When Discord refuses the token, the API version or the intents,
+  the bot says so in its log and stops answering presses, and posting goes on. It starts a new session only while
+  Discord allows comfortably more of them (about 1000 a day), since going beyond that would make Discord reset the
+  token.
 
 ## Development
 
-The bot is Python with no dependencies outside the standard library.
+The bot is Python with no dependencies outside the standard library. Its connection to Discord's gateway uses a
+small websocket client written for it ([rehome_bot/gateway.py](rehome_bot/gateway.py)), so that the image stays the
+interpreter and the package.
 
 ```sh
 python -m unittest discover -s tests -t .
@@ -148,7 +237,8 @@ docker build -t reframed-rehome-bot .
 ```
 
 The tests make a rehoming folder as the game server keeps one, with pet files built from the parts of the format the
-bot reads, and stand in for Discord; they need no token, no network and no game files.
+bot reads, and a renderer's folder as the renderer writes one. They stand in for Discord, and for its gateway on a
+fake socket with a clock of their own. They need no token, no network and no game files.
 
 Pushes to `main` publish `ghcr.io/petzreframed/reframed-rehome-bot:main`; a tag `v…` publishes that tag and `latest`
 (see [.github/workflows/build.yml](.github/workflows/build.yml)).

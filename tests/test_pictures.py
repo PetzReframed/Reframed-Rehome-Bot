@@ -13,6 +13,7 @@ from rehome_bot.config import load_config
 from rehome_bot.discord import DiscordError, answer_interaction, edit_message, edit_original, gateway_bot, post_message
 from rehome_bot.drawn import MAX_BYTES, DrawnError, alive, failed, load_set, read
 from rehome_bot.picture import dib_to_png
+from rehome_bot.tracker import message_text
 from tests.test_bot import ENV, FIRST, OFFERED, SECOND, THIRD, Answer, FakeDiscord, Folder, dib
 
 SAVED = [('pet.png', dib_to_png(dib()))]
@@ -82,14 +83,15 @@ class Drawing(Folder):
         path.write_bytes(b'')
         os.utime(path, (self.now - age, self.now - age))
 
-    def draw(self, pet, animations=2, **changes):
-        """A whole set as the renderer writes one: the pictures, then set.json, with changes made to it."""
+    def draw(self, pet, count=2, **changes):
+        """A whole set as the renderer writes one, with count animations: the pictures, then set.json, with changes
+        made to it."""
         folder = self.pictures / pet
         folder.mkdir(exist_ok=True)
         (folder / 'still.png').write_bytes(png())
         described = {'version': 1, 'still': {'file': 'still.png', 'width': 324, 'height': 240, 'bytes': 100},
                      'animations': []}
-        for n in range(1, animations + 1):
+        for n in range(1, count + 1):
             (folder / f'anim-{n:02}.gif').write_bytes(gif(mark=n))
             described['animations'].append({'file': f'anim-{n:02}.gif', 'clip': 90 + n, 'frames': 44,
                                             'durationMs': 2200, 'width': 324, 'height': 240, 'bytes': 100})
@@ -118,8 +120,11 @@ class DrawnSetTests(Drawing):
     def test_a_set_that_fails_a_check_is_refused(self):
         folder = self.pictures / FIRST
         still = {'file': 'still.png', 'width': 324, 'height': 240, 'bytes': 100}
+
+        def first_animation():
+            return json.loads((folder / 'set.json').read_text(encoding='utf-8'))['animations'][0]
         for label_, change in (
-                ('ten animations', lambda: self.draw(FIRST, animations=10)),
+                ('ten animations', lambda: self.draw(FIRST, count=10)),
                 ('a missing file', lambda: (folder / 'anim-02.gif').unlink()),
                 ('a file larger than set.json says', lambda: (folder / 'anim-01.gif').write_bytes(gif(size=101))),
                 ('a GIF where the still should be', lambda: (folder / 'still.png').write_bytes(gif())),
@@ -136,11 +141,9 @@ class DrawnSetTests(Drawing):
                 ('another name', lambda: self.draw(FIRST, still={**still, 'file': 'still.PNG'})),
                 ('no still', lambda: self.draw(FIRST, still=None)),
                 ('animations that are not a list', lambda: self.draw(FIRST, animations={})),
-                ('the same animation twice', lambda: self.draw(FIRST, animations=[
-                    *[json.loads((folder / 'set.json').read_text())['animations'][0]] * 2])),
+                ('the same animation twice', lambda: self.draw(FIRST, animations=[first_animation()] * 2)),
                 ('an animation without its frame count', lambda: self.draw(FIRST, animations=[
-                    {key: value for key, value in json.loads((folder / 'set.json').read_text())['animations'][0].items()
-                     if key != 'frames'}])),
+                    {key: value for key, value in first_animation().items() if key != 'frames'}])),
                 ('another version', lambda: self.draw(FIRST, version=2)),
                 ('a version that is true', lambda: self.draw(FIRST, version=True)),
                 ('not JSON', lambda: (folder / 'set.json').write_text('{"version": 1,')),
@@ -201,14 +204,15 @@ class PostTests(Drawing):
         self.assertEqual([button['custom_id'] for button in buttons],
                          [f'rehome:prev:{FIRST}:2', f'rehome:at:{FIRST}:0', f'rehome:next:{FIRST}:1'])
         self.assertEqual([button.get('emoji') for button in buttons],
-                         [{'name': '⬅️'}, None, {'name': '➡️'}])
+                         [{'name': chr(0x2b05) + chr(0xfe0f)}, None, {'name': chr(0x27a1) + chr(0xfe0f)}])
         self.assertEqual((label(rows), buttons[1].get('disabled')), ('1 / 3', True))
-        self.assertTrue(self.discord.contents()[0].startswith('**Biscuit** the Calico is looking for a home.\n'))
+        # The text is the one a message without drawn pictures has.
+        self.assertEqual(self.discord.contents(), [message_text(self.stored_state()[FIRST])])
         self.assertEqual(self.stored_state()[FIRST]['pictures'], 3)
 
     def test_a_set_without_animations_and_a_set_with_the_buttons_off_show_the_still_alone(self):
         self.beat()
-        self.draw(FIRST, animations=0)
+        self.draw(FIRST, count=0)
         self.posted()
         self.assertEqual(self.shown(), ([('pet.png', png())], []))
         self.assertEqual(self.stored_state()[FIRST]['pictures'], 1)
@@ -386,7 +390,8 @@ class ButtonTests(Drawing):
         self.assertEqual(self.discord.answers, [DEFER] * 5)
         self.assertEqual(self.discord.calls, ['post'] + ['answer', 'edit_original'] * 5)
         self.assertEqual(label(self.shown()[1]), '2 / 3')
-        self.assertTrue(self.discord.contents()[0].startswith('**Biscuit** the Calico is looking for a home.\n'))
+        # The presses changed the picture and the buttons, never the text.
+        self.assertEqual(self.discord.contents(), [message_text(self.stored_state()[FIRST])])
 
     def test_presses_that_are_not_on_the_bots_buttons_are_not_answered(self):
         for label_, custom_id, changes in (
