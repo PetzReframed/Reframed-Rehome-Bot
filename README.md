@@ -86,7 +86,8 @@ Two limits to know about:
 This part is optional. A separate renderer, built in the Reframed repository, can draw each waiting pet as the game
 shows it: a still picture and up to nine short animations. When `PICTURES_HOST_DIR` names the folder it writes to, the
 bot posts those drawings instead of the small saved picture. Without it, nothing here applies and the bot works as
-described above.
+described above. The renderer can run from this repository's `compose.yaml`, beside the bot
+([set-up](#the-picture-renderer)).
 
 **How the buttons work.** A message shows one picture at a time. When the pet has animations, the arrow buttons
 under the picture step through them, and anyone who can see the channel may press them. A press changes the picture
@@ -174,6 +175,26 @@ file there that it does not know. The bot keeps its own record in the `state` vo
 For drawn pictures, also set `PICTURES_HOST_DIR` to the folder the renderer writes to. Compose mounts it read only at
 `/pictures`. Without it, an empty stand-in is mounted there and the bot does not look at it.
 
+### The picture renderer
+
+The Reframed repository publishes the renderer as `ghcr.io/petzreframed/reframed-pet-picture`, beside the game's own
+image and with the same tags. This `compose.yaml` can run it beside the bot, on the machine that runs the game server:
+
+1. Make the pictures folder, writable by the renderer's user, and set `PICTURES_HOST_DIR` to it:
+   `sudo install -d -o 10001 -g 10001 <folder>`.
+2. Set `PET_PICTURE_IMAGE` to `ghcr.io/petzreframed/reframed-pet-picture:main`, or to the tag the game's image runs
+   with. Keep the `COMPOSE_PROFILES` line of `.env.example` below it: that line switches the renderer on. Should your
+   Compose leave the line as it is written, set `COMPOSE_PROFILES=pictures` instead.
+3. Check that `GAME_NETWORK` is the game server's internal Docker network (`docker network ls` lists it; the game's own
+   `compose.yaml` makes `reframed_backend`) and that `PET_PICTURE_BUNDLE_URL` names the game server on it.
+4. Log in to `ghcr.io` with an account that may read the package, as for the game's image, then run
+   `docker compose pull` and `docker compose up -d`.
+
+The renderer joins only the game's internal network, so it reaches the game server and nothing else. It reads the
+rehoming folder read only and writes only the pictures folder and its own `pet-picture-cache` volume. It runs as UID
+10001 with a read-only root, no capabilities and its own memory and process limits, and it is not given the bot's
+`.env`, so it never sees the Discord token. With `PET_PICTURE_IMAGE` empty it is not started.
+
 ## Settings
 
 All settings are in `.env`; [.env.example](.env.example) describes each.
@@ -191,6 +212,10 @@ All settings are in `.env`; [.env.example](.env.example) describes each.
 | `PICTURES_HOST_DIR` | empty | The renderer's folder of drawn pictures on the host (used by `compose.yaml`). Empty: no drawn pictures. Without Docker, set `PICTURES_DIR` to the folder instead. |
 | `PICTURE_WAIT_SECONDS` | `60` | How long after its offer a new pet may wait for its drawn pictures while the renderer runs (0 to 600). |
 | `PICTURE_BUTTONS` | `true` | Arrow buttons under the drawn pictures. `false` shows the drawn still alone. |
+| `PET_PICTURE_IMAGE` | empty | The picture renderer's image, run by `compose.yaml` beside the bot. Empty: the renderer is not started. |
+| `COMPOSE_PROFILES` | `${PET_PICTURE_IMAGE:+pictures}` | Switches the renderer on when `PET_PICTURE_IMAGE` is set. |
+| `GAME_NETWORK` | `reframed_backend` | The game server's internal Docker network, which the renderer joins. |
+| `PET_PICTURE_BUNDLE_URL` | `http://app:8081/api/native-application/` | The game server on that network, from which the renderer fetches the game's files. |
 
 ## Behaviour
 

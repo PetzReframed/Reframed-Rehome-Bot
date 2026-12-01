@@ -44,5 +44,60 @@ services:
       options:
         max-size: 5m
         max-file: '3'
+  # Optional: the pet picture renderer, built and published by the Reframed repository. It draws each waiting pet
+  # into PICTURES_HOST_DIR, which the bot reads, from the game server's own files, fetched from the game container on
+  # the game's internal network. It belongs to the "pictures" profile, which .env.example turns on when
+  # PET_PICTURE_IMAGE is set; without it this service is not started.
+  pet-picture:
+    profiles: [pictures]
+    container_name: reframed-pet-picture
+    image: ${PET_PICTURE_IMAGE:-ghcr.io/petzreframed/reframed-pet-picture:main}
+    restart: unless-stopped
+    init: true
+    user: '10001:10001'
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 64
+    # A pet is drawn in a process of its own with a heap of up to 768 MiB, beside the service itself.
+    mem_limit: 1536m
+    cpus: 1.0
+    # Its own settings only: the bot's .env, which holds the Discord token, is not given to it.
+    environment:
+      BUNDLE_URL: ${PET_PICTURE_BUNDLE_URL:-http://app:8081/api/native-application/}
+      REHOMING_DIR: /rehoming
+      # Empty without PICTURES_HOST_DIR: the renderer then stops at once, its log naming PICTURES_DIR.
+      PICTURES_DIR: ${PICTURES_HOST_DIR:+/pictures}
+      CACHE_DIR: /cache
+    volumes:
+      # The game server's rehoming folder, read only, as for the bot.
+      - type: bind
+        source: ${REHOMING_HOST_DIR:?Set REHOMING_HOST_DIR to the game server's rehoming folder}
+        target: /rehoming
+        read_only: true
+        bind:
+          create_host_path: false
+      # The pictures: written here, read by the bot. The folder must exist and be writable by UID 10001.
+      - type: bind
+        source: ${PICTURES_HOST_DIR:-/dev/null}
+        target: /pictures
+        bind:
+          create_host_path: false
+      # The game server's files it has fetched, each checked against its SHA-256, and the clips' rankings.
+      - type: volume
+        source: pet-picture-cache
+        target: /cache
+    networks: [game]
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: '3'
+networks:
+  # The game server's internal network: the game's compose.yaml names it backend in its project, reframed.
+  game:
+    name: ${GAME_NETWORK:-reframed_backend}
+    external: true
 volumes:
   state:
+  pet-picture-cache:
