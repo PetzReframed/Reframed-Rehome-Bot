@@ -1,4 +1,5 @@
-"""Two calls of Discord's HTTP API: create a message in a channel, and edit it later. No gateway connection is needed."""
+"""The calls of Discord's HTTP API: create a message in a channel and edit it later; and for the picture buttons,
+answer a press, edit the pressed message with the press's own token, and ask where the gateway is (gateway.py)."""
 import json
 import re
 import secrets
@@ -37,13 +38,17 @@ def multipart(payload: dict, files: list[tuple[str, bytes]]) -> tuple[bytes, str
     return b''.join(parts), 'multipart/form-data; boundary=' + boundary
 
 
-def _call(method, path, token, body, content_type, opener, timeout) -> str:
-    """Sends one request and answers the ID of the message Discord returns."""
-    request = urllib.request.Request(API + path, data=body, method=method, headers={
-        'Authorization': 'Bot ' + token, 'Content-Type': content_type, 'User-Agent': USER_AGENT})
+def _request(method, path, token, body, content_type, opener, timeout):
+    """Sends one request and answers Discord's answer as JSON (None when it is empty). token None: the path itself
+    authorises the call (a press's token), and the bot's token is not sent."""
+    headers = {'Content-Type': content_type, 'User-Agent': USER_AGENT}
+    if token is not None:
+        headers['Authorization'] = 'Bot ' + token
+    request = urllib.request.Request(API + path, data=body, method=method, headers=headers)
     try:
         with opener(request, timeout=timeout) as response:
-            answer = json.loads(response.read())
+            answer = response.read()
+            return json.loads(answer) if answer else None
     except urllib.error.HTTPError as error:
         message, code, retry_after = '', 0, None
         try:
@@ -59,6 +64,11 @@ def _call(method, path, token, body, content_type, opener, timeout) -> str:
                            retry_after, code if isinstance(code, int) else 0) from None
     except (urllib.error.URLError, OSError, ValueError) as error:
         raise DiscordError(0, 'Discord could not be reached: ' + type(error).__name__) from None
+
+
+def _call(method, path, token, body, content_type, opener, timeout) -> str:
+    """Sends one request and answers the ID of the message Discord returns."""
+    answer = _request(method, path, token, body, content_type, opener, timeout)
     message_id = str(answer.get('id', '')) if isinstance(answer, dict) else ''
     if not re.fullmatch(r'[0-9]{1,25}', message_id):
         raise DiscordError(0, 'Discord answered without a message ID')
@@ -66,19 +76,56 @@ def _call(method, path, token, body, content_type, opener, timeout) -> str:
 
 
 def post_message(token: str, channel_id: str, content: str, files: list[tuple[str, bytes]], nonce: str, *,
-                 opener=urllib.request.urlopen, timeout=60) -> str:
-    """Posts the message and answers its ID. The text can mention nobody, whatever it contains.
+                 components=None, opener=urllib.request.urlopen, timeout=60) -> str:
+    """Posts the message, with its buttons when components are given, and answers its ID. The text can mention
+    nobody, whatever it contains.
 
     Discord remembers a nonce for a few minutes: a second post with the same one creates nothing and answers the
     first message. So a post whose answer was lost can be sent again without a duplicate, within that time.
     """
     body, content_type = multipart({'content': content[:MESSAGE_LIMIT], 'allowed_mentions': {'parse': []},
-                                    'nonce': nonce, 'enforce_nonce': True}, files)
+                                    'nonce': nonce, 'enforce_nonce': True,
+                                    **({'components': components} if components else {})}, files)
     return _call('POST', f'/channels/{channel_id}/messages', token, body, content_type, opener, timeout)
 
 
-def edit_message(token: str, channel_id: str, message_id: str, content: str, *,
+def edit_message(token: str, channel_id: str, message_id: str, content: str, *, components=None, files=None,
                  opener=urllib.request.urlopen, timeout=60) -> None:
-    """Replaces the text of a message the bot posted. Its attached files stay: the request names none."""
-    body = json.dumps({'content': content[:MESSAGE_LIMIT], 'allowed_mentions': {'parse': []}}).encode('utf-8')
-    _call('PATCH', f'/channels/{channel_id}/messages/{message_id}', token, body, 'application/json', opener, timeout)
+    """Replaces the text of a message the bot posted. Its attached files stay unless files are given: these then
+    replace all of them. components, when given, replace its buttons ([] removes them)."""
+    payload = {'content': content[:MESSAGE_LIMIT], 'allowed_mentions': {'parse': []}}
+    if components is not None:
+        payload['components'] = components
+    if files is None:
+        body, content_type = json.dumps(payload).encode('utf-8'), 'application/json'
+    else:
+        body, content_type = multipart(payload, files)
+    _call('PATCH', f'/channels/{channel_id}/messages/{message_id}', token, body, content_type, opener, timeout)
+
+
+def answer_interaction(interaction_id: str, token: str, answer: dict, *, opener=urllib.request.urlopen,
+                       timeout=5) -> None:
+    """Answers a button press, which Discord takes only within three seconds of the press. The press's token
+    authorises the call; the bot's own token is not sent."""
+    _request('POST', f'/interactions/{interaction_id}/{token}/callback', None, json.dumps(answer).encode('utf-8'),
+             'application/json', opener, timeout)
+
+
+def edit_original(application_id: str, token: str, files: list[tuple[str, bytes]], components: list, *,
+                  opener=urllib.request.urlopen, timeout=60) -> None:
+    """After a deferred answer to a press, replaces the files and the buttons of the message whose button was
+    pressed; its text stays. The press's token authorises the call for 15 minutes after the press."""
+    body, content_type = multipart({'components': components}, files)
+    _call('PATCH', f'/webhooks/{application_id}/{token}/messages/@original', None, body, content_type, opener,
+          timeout)
+
+
+def gateway_bot(token: str, *, opener=urllib.request.urlopen, timeout=30) -> tuple[str, int, float]:
+    """Where to connect to the gateway, how many new sessions Discord still allows the bot, and in how many seconds
+    that number is renewed."""
+    answer = _request('GET', '/gateway/bot', token, None, 'application/json', opener, timeout)
+    limit = answer.get('session_start_limit') if isinstance(answer, dict) else None
+    if isinstance(limit, dict) and isinstance(answer.get('url'), str) and type(limit.get('remaining')) is int \
+            and type(limit.get('reset_after')) is int:
+        return answer['url'], limit['remaining'], limit['reset_after'] / 1000
+    raise DiscordError(0, 'Discord answered without the address of its gateway')
