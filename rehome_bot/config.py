@@ -52,8 +52,7 @@ def load_config(environ=None) -> Config:
         integer('POLL_SECONDS', 5, 1, 3600),
         boolean('POST_EXISTING', 'false'),
         boolean('ATTACH_PICTURE', 'true'),
-        # The defaults are the largest values the game server accepts for its own two limits
-        # (PETZ_REHOMING_MAX_PET_BYTES, PETZ_REHOMING_MAX_PETS), so they fit every server.
+        # Keep the scan limit high enough to read folders populated by older game servers.
         integer('MAX_PET_BYTES', 1048576, 65536, 1048576),
         integer('MAX_PETS', 10000, 1, 10000),
         Path(text('PICTURES_DIR')) if text('PICTURES_DIR') else None,

@@ -49,6 +49,8 @@ The game server keeps no list and no history of rehomed pets, only the files:
 
 - `available/<id>.….pet` while a pet waits, `claimed/<id>.….pet` while it is out on a visit with a player who may
   adopt it. A visit that ends without an adoption moves the file back.
+- Waiting pets stay available regardless of how long they have waited. The game server counts waiting pets and
+  pets out on visits toward its limit of 300. Once full, it declines new offers until space opens.
 - The server deletes the file when it accepts an adoption. Nothing records the adoption, its time or the adopter.
 
 So:
@@ -208,7 +210,7 @@ All settings are in `.env`; [.env.example](.env.example) describes each.
 | `POST_EXISTING` | `false` | Whether pets already waiting at the bot's first start are posted. |
 | `ATTACH_PICTURE` | `true` | Upload the pet's saved picture with its message. |
 | `MAX_PET_BYTES` | `1048576` | The largest pet file read; a larger one is not posted. |
-| `MAX_PETS` | `10000` | The most entries expected in each of the two folders; a fuller folder is not read at all. |
+| `MAX_PETS` | `10000` | The most entries the bot scans in each folder, including folders populated by older servers. If either exceeds this size, the bot skips the scan. |
 | `PICTURES_HOST_DIR` | empty | The renderer's folder of drawn pictures on the host (used by `compose.yaml`). Empty: no drawn pictures. Without Docker, set `PICTURES_DIR` to the folder instead. |
 | `PICTURE_WAIT_SECONDS` | `60` | How long after its offer a new pet may wait for its drawn pictures while the renderer runs (0 to 600). |
 | `PICTURE_BUTTONS` | `true` | Arrow buttons under the drawn pictures. `false` shows the drawn still alone. |
