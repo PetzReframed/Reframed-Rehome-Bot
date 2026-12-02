@@ -61,7 +61,9 @@ def open_socket(host: str, timeout: float):
     """A TLS connection to the host's port 443, its certificate checked."""
     raw = socket.create_connection((host, 443), timeout=timeout)
     try:
-        return ssl.create_default_context().wrap_socket(raw, server_hostname=host)
+        context = ssl.create_default_context()
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
+        return context.wrap_socket(raw, server_hostname=host)
     except BaseException:
         raw.close()
         raise

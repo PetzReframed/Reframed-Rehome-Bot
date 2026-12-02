@@ -4,11 +4,13 @@ import base64
 import hashlib
 import json
 import re
+import ssl
 import struct
 import unittest
+from unittest.mock import patch
 
 from rehome_bot.discord import DiscordError
-from rehome_bot.gateway import KEEP_STARTS, MAX_MESSAGE, Closed, Gateway, GatewayError, WebSocket
+from rehome_bot.gateway import KEEP_STARTS, MAX_MESSAGE, Closed, Gateway, GatewayError, WebSocket, open_socket
 
 GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
 T0 = 100.0
@@ -108,6 +110,22 @@ class Connection:
 
 class Stop(Exception):
     """Ends a test's run of the gateway at its wait before the next connection."""
+
+
+class GatewayTLSTests(unittest.TestCase):
+    def test_gateway_requires_tls12_and_checks_the_discord_hostname(self):
+        host = 'gateway.discord.gg'
+        context = ssl.create_default_context()
+        context.minimum_version = ssl.TLSVersion.MINIMUM_SUPPORTED
+        with patch('rehome_bot.gateway.ssl.create_default_context', return_value=context), \
+             patch('rehome_bot.gateway.socket.create_connection') as tcp, \
+             patch.object(context, 'wrap_socket') as handshake:
+            self.assertIs(open_socket(host, 12), handshake.return_value)
+        tcp.assert_called_once_with((host, 443), timeout=12)
+        handshake.assert_called_once_with(tcp.return_value, server_hostname=host)
+        self.assertEqual(context.minimum_version, ssl.TLSVersion.TLSv1_2)
+        self.assertTrue(context.check_hostname)
+        self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
 
 
 class WebSocketTests(unittest.TestCase):
