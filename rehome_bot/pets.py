@@ -52,7 +52,9 @@ MAX_RECORD_TEXT = 1024
 MAX_PICTURE = 65536
 # The folder of a species' breed files, as the breed path names it. The species number tells only which of the two
 # engines runs the pet (a pig is run as a dog, a bunny as a cat), so the folder is asked first.
-ANIMALS = {'Catz': 'cat', 'Dogz': 'dog', 'Pigz': 'pig', 'Bunnyz': 'bunny'}
+ANIMALS = {'catz': 'cat', 'dogz': 'dog', 'pigz': 'pig', 'bunnyz': 'bunny'}
+ORIGINAL_BREEDS = {r'\resource\catz\bunny.cat': 'bunny', r'\resource\dogz\pig.dog': 'pig'}
+YOUNG = {'cat': 'Kitten', 'dog': 'Puppy', 'pig': 'Piglet', 'bunny': 'Baby Bunny'}
 
 
 class PetFileError(ValueError):
@@ -183,7 +185,7 @@ def _ancestry(data, at):
     return read(at, 0)
 
 
-def _profile(data: bytes, species: int):
+def _profile(data: bytes, animal: str):
     at = _marker(data, HEADER, STATE)
     at += 1 + 4 * 8 + 1 + 4 * 8 + 0x960  # saved state
     age = _int(data, at + 8 * 4)
@@ -229,8 +231,7 @@ def _profile(data: bytes, species: int):
         at = _rows(data, at, stride)
     at = _marker(data, at, b'PfMaGiCpEtZIII\0')
     _, (date, born, purebred) = _ancestry(data, at + 4)
-    # The shared Profile uses species strings 7157/7158 for both adopted and born pets.
-    stages = ('Newborn', 'Infant', 'Puppy' if species else 'Kitten', 'Adult')
+    stages = ('Newborn', 'Infant', YOUNG[animal], 'Adult')
     stage = stages[(age >= 6) + (age >= 12) + (age >= 30)]
     return bool(female), bool(fixed), date, stage, born, purebred
 
@@ -263,9 +264,11 @@ def parse_pet(data: bytes, offered: int, coverage: bytes | None = None) -> Pet:
     species = _int(data, 0x310)
     if species not in (0, 1):
         raise PetFileError('The species is not one the game has')
-    folder = path.split('\\')[2] if path.startswith('\\Resource\\') else ''
-    female, fixed, date, stage, born, purebred = _profile(data, species)
-    return Pet(name, breed, ANIMALS.get(folder, 'dog' if species else 'cat'), female, offered, _picture(data, coverage),
+    path = path.replace('/', '\\').lower()
+    folder = path.split('\\')[2] if path.startswith('\\resource\\') else ''
+    animal = ORIGINAL_BREEDS.get(path) or ANIMALS.get(folder, 'dog' if species else 'cat')
+    female, fixed, date, stage, born, purebred = _profile(data, animal)
+    return Pet(name, breed, animal, female, offered, _picture(data, coverage),
                fixed=fixed, adopted=date, age_stage=stage, born=born, purebred=purebred)
 
 
