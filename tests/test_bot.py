@@ -278,8 +278,16 @@ class PetFileTests(Folder):
                               (12, 'Kitten'), (29, 'Kitten'), (30, 'Adult'), (100, 'Adult')]:
             with self.subTest(age=age):
                 self.assertEqual(parse_pet(pet_file(age=age), OFFERED).age_stage, expected)
-        self.assertEqual(parse_pet(pet_file(age=12, folder=b'Bunnyz', breed=b'Bunny'), OFFERED).age_stage, 'Kitten')
-        self.assertEqual(parse_pet(pet_file(age=29, species=1, folder=b'Pigz', breed=b'Pig'), OFFERED).age_stage, 'Puppy')
+        for breed, folder, extension, species, expected in (
+                (b'Bunny', b'Bunnyz', b'bunny', 0, 'Baby Bunny'),
+                (b'Bunny', b'Catz', b'cat', 0, 'Baby Bunny'),
+                (b'Pig', b'Pigz', b'pig', 1, 'Piglet'),
+                (b'Pig', b'Dogz', b'dog', 1, 'Piglet'),
+                (b'Dachshund', b'Dogz', b'dog', 1, 'Puppy')):
+            for age, label in ((12, expected), (29, expected), (30, 'Adult')):
+                with self.subTest(folder=folder, age=age):
+                    data = pet_file(age=age, folder=folder, breed=breed, species=species, extension=extension)
+                    self.assertEqual(parse_pet(data, OFFERED).age_stage, label)
 
     def test_a_file_cut_short_at_any_place_is_refused_and_never_read_past_its_end(self):
         whole = pet_file()
@@ -366,6 +374,21 @@ class TrackerTests(Folder):
         # The bot leaves the rehoming folder as it found it.
         self.assertEqual(sorted(p.name for p in self.rehoming.rglob('*')),
                          [f'{FIRST}.{WITHDRAW}.{NO_CLAIM}.pet', 'available', 'claimed'])
+
+    def test_young_pigs_and_bunnies_keep_their_labels_when_editing_older_posts(self):
+        self.offer(FIRST, pet_file(breed=b'Pig', folder=b'Pigz', extension=b'pig', species=1, age=15))
+        self.offer(SECOND, pet_file(breed=b'Bunny', folder=b'Bunnyz', extension=b'bunny', species=0, age=15))
+        self.tracker(POST_EXISTING='true').run_once()
+        labels = ['Age: Piglet', 'Age: Baby Bunny']
+        self.assertCountEqual([text.splitlines()[4] for text in self.discord.contents()], labels)
+        records = self.stored_state()
+        records[FIRST]['age_stage'] = 'Puppy'
+        records[SECOND]['age_stage'] = 'Kitten'
+        (self.state / 'pets.json').write_text(json.dumps({'version': 1, 'pets': records}), encoding='utf-8')
+        self.delete(FIRST)
+        self.delete(SECOND)
+        self.tracker().run_once()
+        self.assertCountEqual([text.splitlines()[4] for text in self.discord.contents()], labels)
 
     def test_a_mixed_kitten_keeps_its_birth_date_and_spay_status_after_restart(self):
         born_at = 1600000000

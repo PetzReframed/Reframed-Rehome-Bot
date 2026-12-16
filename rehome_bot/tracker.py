@@ -34,7 +34,7 @@ from .buttons import listen, show
 from .config import Config
 from .discord import DiscordError, edit_message, post_message
 from .drawn import DrawnError, alive, failed, load_set
-from .pets import read_pet, scan
+from .pets import YOUNG, read_pet, scan
 
 LOG = logging.getLogger('rehome-bot')
 STATE_FILE = 'pets.json'
@@ -117,6 +117,10 @@ def message_text(record: dict) -> str:
     ended = record.get('ended')
     if record.get('age_stage') is not None:
         adopted = record.get('adopted')
+        stage = record['age_stage']
+        # Earlier state files used the engine's label for young pigs and bunnies.
+        if stage in ('Kitten', 'Puppy'):
+            stage = YOUNG.get(record['animal'], stage)
         date = f'<t:{adopted}:D>' if adopted is not None else 'Unknown'
         title = 'is looking for a home.' if ended is None else (
             'has been adopted.' if ended['status'] == 'adopted' else 'is no longer at the Adoption Center.')
@@ -125,7 +129,7 @@ def message_text(record: dict) -> str:
             'Breed: ' + ('Mixed Breed' if record.get('purebred') is False else plain(record['breed'])),
             'Gender: ' + ('Female' if record['female'] else 'Male'),
             ('Born: ' if record.get('born') else 'Adopted: ') + date,
-            'Age: ' + plain(record['age_stage']),
+            'Age: ' + plain(stage),
             ('Spayed: ' if record['female'] else 'Neutered: ') + ('Yes' if record['fixed'] else 'No'),
             f'Waiting since: {offered}',
         ]
@@ -278,20 +282,31 @@ class Tracker:
         still draw it within PICTURE_WAIT_SECONDS of the offer."""
         directory, now = self.config.pictures_dir, self.clock()
         pictures = self._drawn(pet)
-        if (pictures or pet in self.bad_sets or failed(directory, pet) or not alive(directory, now)
-                or not 0 <= now - offered < self.config.picture_wait):
+        if pictures or pet in self.bad_sets:
             return pictures
-        return WAIT
+        if failed(directory, pet):
+            reason = 'renderer marked the pet as failed'
+        elif not alive(directory, now):
+            reason = 'missing or stale renderer heartbeat'
+        elif 0 <= now - offered < self.config.picture_wait:
+            return WAIT
+        else:
+            reason = 'no picture set within the wait period'
+        LOG.info('Using saved portrait for pet %s (%s)', pet, reason)
+        return None
 
     def _upgrade(self) -> None:
         """Gives its drawn pictures to a message posted without them, once the renderer has them. One a pass, so that
         new posts keep most of the channel's rate limit."""
         config = self.config
         for pet, record in self.pets.items():
-            if record['message'] is None or 'ended' in record or record.get('pictures'):
+            count = record.get('pictures') or 0
+            if record['message'] is None or 'ended' in record or count >= (2 if config.picture_buttons else 1):
                 continue
             pictures = self._drawn(pet)
-            shown = pictures and show(pet, pictures, 0, config.picture_buttons)
+            if not pictures or len(pictures) <= count:
+                continue
+            shown = show(pet, pictures, 0, config.picture_buttons)
             if not shown:
                 continue
             files, rows = shown
@@ -341,6 +356,10 @@ def run(config: Config) -> None:
     tracker = Tracker(config)
     if tracker.drawing and config.picture_buttons:
         listen(config, tracker)
+    elif tracker.drawing:
+        LOG.info('GIF buttons are off because PICTURE_BUTTONS is false')
+    elif config.attach_picture:
+        LOG.info('Saved portraits only. Set PICTURES_DIR (PICTURES_HOST_DIR in Compose) and run the picture renderer for GIFs')
     warned = False
     while True:
         try:

@@ -256,7 +256,10 @@ class PostTests(Drawing):
             with self.subTest(pet=pet):
                 renderer()
                 self.offer(pet, offered=self.now - 5)
-                tracker.run_once()
+                with self.assertLogs('rehome-bot', 'INFO') as logs:
+                    tracker.run_once()
+                reason = 'marked the pet as failed' if pet == THIRD else 'renderer heartbeat'
+                self.assertTrue(any(reason in line and pet in line for line in logs.output))
                 self.assertEqual(self.shown(self.stored_state()[pet]['message']), (SAVED, []))
                 self.assertEqual(self.stored_state()[pet]['pictures'], 0)
 
@@ -286,6 +289,22 @@ class PostTests(Drawing):
 
 
 class UpgradeTests(Drawing):
+    def test_a_still_gets_its_buttons_when_gifs_arrive_or_buttons_are_enabled(self):
+        self.draw(FIRST, count=0)
+        self.draw(SECOND)
+        self.offer(FIRST)
+        self.offer(SECOND, offered=OFFERED + 1)
+        self.tracker(POST_EXISTING='true', PICTURE_BUTTONS='false').run_once()
+        tracker = self.tracker()
+        tracker.run_once()
+        self.assertEqual(self.shown('1001')[1], components(SECOND, 0, 3))
+        self.assertEqual(self.shown('1000')[1], [])
+        self.draw(FIRST)
+        tracker.run_once()
+        self.assertEqual(self.shown('1000')[1], components(FIRST, 0, 3))
+        self.tracker().run_once()
+        self.assertEqual(self.discord.calls, ['post', 'post', 'edit', 'edit'])
+
     def test_a_pet_posted_with_its_saved_picture_gets_its_drawing_by_one_edit_a_pass(self):
         tracker = self.tracker()
         tracker.run_once()

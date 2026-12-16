@@ -28,6 +28,8 @@ While the pet waits:
 
 For a home-born pet the date is labeled **Born**. When the pet leaves, the bot keeps the profile and edits the heading and departure time. A confirmed adoption adds **Rehomed**. A departure with an unknown outcome adds **Left**.
 
+Young pigs are listed as Piglet and young bunnies as Baby Bunny, including pets saved with the original Pig.dog and Bunny.cat breeds.
+
 With drawn pictures, the picture is a larger drawing of the pet. When the pet has animations too, a row of buttons
 sits under it:
 
@@ -116,6 +118,7 @@ do not count against the bot's global one, so a burst of presses does not hold u
    marked the pet as failed. Pets offered after a waiting pet wait behind it, so the order of posts stays the order
    of offers. When the set appears later, the bot edits the message to show it, one message every look, after the
    new posts. Messages posted before drawn pictures were set up get their set the same way.
+   A post showing just the drawn still also gets arrows when animations become available or picture buttons are enabled.
 4. Text alone, with `ATTACH_PICTURE=false`.
 
 When the pet leaves, its buttons are removed and the drawn still is shown again, if the renderer still has it.
@@ -196,6 +199,11 @@ The renderer joins only the game's internal network, so it reaches the game serv
 rehoming folder read only and writes only the pictures folder and its own `pet-picture-cache` volume. It runs as UID
 10001 with a read-only root, no capabilities and its own memory and process limits, and it is not given the bot's
 `.env`, so it never sees the Discord token. With `PET_PICTURE_IMAGE` empty it is not started.
+
+If posts only show saved portraits, run `docker compose logs --tail 50 bot pet-picture`. A missing or stale
+heartbeat means the bot cannot see a running renderer in the shared picture folder. If the renderer marked
+a pet as failed, match the pet ID in the two logs to find the reason. When a set arrives after the wait period,
+the bot updates the existing post.
 
 ## Settings
 
